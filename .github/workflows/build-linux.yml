@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to attach Linux packages to (e.g. v1.2.3)'
+        description: 'Release tag to attach Linux packages to (e.g. v1.2.4)'
         required: true
         type: string
 
@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build Linux packages (AppImage, deb, tar.gz)
+      - name: Build Linux packages (AppImage FUSE3 static runtime, deb, tar.gz)
         run: npx electron-builder --linux AppImage deb tar.gz --publish never
 
       - name: Normalize Linux artifact names
@@ -51,6 +51,20 @@ jobs:
           fi
           ls -lh dist/Multistream.Chat*
 
+      - name: Smoke Test 1 - Direct FUSE3 AppImage launch & non-black pixel check (No libfuse2)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgtk-3-0t64 libnss3 libasound2t64 libxss1 libgbm1
+          # Verify libfuse2 is NOT required by executing AppImage directly via FUSE3 static runtime
+          timeout 45s xvfb-run -a -s "-screen 0 1280x840x24" env MULTICHAT_SMOKE_TEST=1 ./dist/Multistream.Chat.AppImage
+
+      - name: Smoke Test 2 - Arch Linux (CachyOS base) rolling-release compatibility & pixel check
+        run: |
+          docker run --rm -v "$PWD/dist:/dist" archlinux:latest bash -lc '
+            pacman -Sy --noconfirm --needed xorg-server-xvfb gtk3 nss alsa-lib libxss libxtst at-spi2-core libdrm mesa >/dev/null
+            timeout 45s xvfb-run -a -s "-screen 0 1280x840x24" env MULTICHAT_SMOKE_TEST=1 /dist/Multistream.Chat.AppImage --appimage-extract-and-run
+          '
+
       - name: Upload Linux packages to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,7 +72,6 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           echo "Target Release Tag: $TAG"
 
-          # Wait up to 60s if release is currently being created concurrently
           for i in $(seq 1 12); do
             if gh release view "$TAG" >/dev/null 2>&1; then
               echo "Release $TAG found!"

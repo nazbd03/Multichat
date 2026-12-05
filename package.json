@@ -1,6 +1,6 @@
 {
   "name": "multichat",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Custom Multistream Chat Overlay for Twitch, YouTube, Kick, and TikTok",
   "main": "main.js",
   "scripts": {
@@ -41,6 +41,10 @@
     "appId": "com.estebanmasters.multichat",
     "productName": "Multichat Overlay",
     "executableName": "multichat-overlay",
+    "afterPack": "./scripts/afterPack.js",
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
     "directories": {
       "output": "dist"
     },
@@ -58,7 +62,14 @@
       "category": "AudioVideo",
       "synopsis": "Multistream Chat Overlay for Twitch, YouTube, Kick, and TikTok",
       "description": "Custom Multistream Chat Overlay with TTS voices for Twitch, YouTube, Kick, and TikTok",
-      "maintainer": "EstebanMasters <esteban@example.com>"
+      "maintainer": "EstebanMasters <esteban@example.com>",
+      "executableArgs": [
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-gpu-compositing",
+        "--disable-gpu-sandbox",
+        "--disable-dev-shm-usage"
+      ]
     },
     "files": [
       "main.js",

@@ -166,8 +166,11 @@
     });
   }
 
-  // Set OBS URL correctly based on current window location
-  const obsUrl = `${window.location.protocol}//${window.location.host}/overlay`;
+  // Set OBS URL correctly based on current window location (prefer clean localhost label for loopback)
+  const displayHost = window.location.hostname === '127.0.0.1'
+    ? `localhost:${window.location.port || 3333}`
+    : window.location.host;
+  const obsUrl = `${window.location.protocol}//${displayHost}/overlay`;
   obsUrlDisplay.textContent = obsUrl;
 
   // Copy OBS URL

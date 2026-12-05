@@ -32,7 +32,8 @@ function getWritableConfigPath() {
       const bundledConfig = path.join(__dirname, '..', 'config.json');
       if (fs.existsSync(bundledConfig)) {
         try {
-          fs.copyFileSync(bundledConfig, configPath);
+          const rawSeed = fs.readFileSync(bundledConfig, 'utf8');
+          fs.writeFileSync(configPath, rawSeed, 'utf8');
         } catch (e) {}
       }
     }

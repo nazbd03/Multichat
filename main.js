@@ -7,10 +7,27 @@ const { checkForUpdates, getTargetExecutablePath, CURRENT_VERSION } = require('.
 
 const isWin = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
+const isSmokeTest = process.env.MULTICHAT_SMOKE_TEST === '1';
 
-// On modern Linux distros (Ubuntu 24.04+, Debian, Arch), disable Chromium SUID sandbox restrictions
+// Prevent black window and SUID sandbox crashes on CachyOS, Arch, Ubuntu 24.04+, Wayland (KDE/Hyprland) + NVIDIA/Mesa
 if (isLinux) {
+  if (process.env.MULTICHAT_ENABLE_GPU !== '1') {
+    app.disableHardwareAcceleration();
+    app.commandLine.appendSwitch('disable-gpu');
+    app.commandLine.appendSwitch('disable-gpu-compositing');
+  }
   app.commandLine.appendSwitch('no-sandbox');
+  app.commandLine.appendSwitch('disable-setuid-sandbox');
+  app.commandLine.appendSwitch('disable-gpu-sandbox');
+  app.commandLine.appendSwitch('disable-dev-shm-usage');
+
+  if (!process.argv.some(a => a.startsWith('--ozone-platform'))) {
+    if (process.env.DISPLAY) {
+      app.commandLine.appendSwitch('ozone-platform', 'x11');
+    } else if (process.env.WAYLAND_DISPLAY) {
+      app.commandLine.appendSwitch('ozone-platform', 'wayland');
+    }
+  }
 }
 
 // Prevent background timer throttling so OBS WebSocket and alerts are always instant
@@ -342,7 +359,69 @@ async function createWindow() {
     }
   });
 
-  mainWindow.loadURL(`http://localhost:${PORT}`);
+  const panelUrl = `http://127.0.0.1:${PORT}`;
+  mainWindow.loadURL(panelUrl);
+
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (isMainFrame) {
+      console.warn(`[Electron] Error cargando panel (${errorCode}: ${errorDescription}). Reintentando...`);
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(panelUrl);
+        }
+      }, 700);
+    }
+  });
+
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    console.error('[Electron] Proceso renderer terminado:', details.reason, details.exitCode);
+    if (details.reason !== 'clean-exit') {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.reload();
+        }
+      }, 700);
+    }
+  });
+
+  if (isSmokeTest) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          const domCheck = await mainWindow.webContents.executeJavaScript(
+            `JSON.stringify({ title: document.title, cards: document.querySelectorAll('.platform-card').length, header: Boolean(document.querySelector('.app-header')) })`
+          );
+          const parsedDom = JSON.parse(domCheck);
+          const image = await mainWindow.webContents.capturePage();
+          const size = image.getSize();
+          const bitmap = image.toBitmap();
+          let nonBgPixels = 0;
+          // Count pixels that differ noticeably from #0a0b10 (BGRA: ~16, 11, 10)
+          for (let i = 0; i < bitmap.length; i += 16) {
+            const b = bitmap[i];
+            const g = bitmap[i + 1];
+            const r = bitmap[i + 2];
+            if (Math.abs(r - 10) > 18 || Math.abs(g - 11) > 18 || Math.abs(b - 16) > 18) {
+              nonBgPixels++;
+            }
+          }
+          console.log('[SMOKE_TEST]', { ...parsedDom, width: size.width, height: size.height, nonBgPixels });
+          if (parsedDom.cards >= 4 && parsedDom.header && nonBgPixels > 500) {
+            console.log('SMOKE_TEST_PASSED');
+            app.isQuitting = true;
+            app.quit();
+            process.exit(0);
+          } else {
+            console.error('SMOKE_TEST_FAILED: Window rendered blank/black or missing DOM!');
+            process.exit(1);
+          }
+        } catch (err) {
+          console.error('SMOKE_TEST_ERROR:', err);
+          process.exit(1);
+        }
+      }, 1800);
+    });
+  }
 
   // Handle external links (open in user's default browser)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
