@@ -1,9 +1,17 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, shell, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { startServer, appEvents } = require('./src/server');
 const os = require('os');
-const { checkForUpdates, downloadFile, applyInPlaceUpdate, CURRENT_VERSION } = require('./src/updater');
+const { startServer, appEvents } = require('./src/server');
+const { checkForUpdates, getTargetExecutablePath, CURRENT_VERSION } = require('./src/updater');
+
+const isWin = process.platform === 'win32';
+const isLinux = process.platform === 'linux';
+
+// On modern Linux distros (Ubuntu 24.04+, Debian, Arch), disable Chromium SUID sandbox restrictions
+if (isLinux) {
+  app.commandLine.appendSwitch('no-sandbox');
+}
 
 // Prevent background timer throttling so OBS WebSocket and alerts are always instant
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -23,28 +31,78 @@ let serverInstance = null;
 const PORT = 3333;
 const isHiddenLaunch = process.argv.includes('--hidden') || process.argv.includes('--background') || process.argv.includes('-h');
 
-function getTargetExePath() {
-  if (process.env.PORTABLE_EXECUTABLE_FILE && fs.existsSync(process.env.PORTABLE_EXECUTABLE_FILE)) {
-    return process.env.PORTABLE_EXECUTABLE_FILE;
+function getLinuxAutostartFilePath() {
+  const autostartDir = path.join(os.homedir(), '.config', 'autostart');
+  return path.join(autostartDir, 'multichat-overlay.desktop');
+}
+
+function getAutoStartEnabled() {
+  if (isLinux) {
+    return fs.existsSync(getLinuxAutostartFilePath());
   }
-  const rootExe = path.join(__dirname, 'Multistream Chat.exe');
-  if (fs.existsSync(rootExe)) {
-    return rootExe;
+  try {
+    return Boolean(app.getLoginItemSettings().openAtLogin);
+  } catch (_) {
+    return false;
   }
-  return app.getPath('exe');
+}
+
+function setAutoStartEnabled(enabled) {
+  if (isLinux) {
+    const desktopFile = getLinuxAutostartFilePath();
+    if (enabled) {
+      const dir = path.dirname(desktopFile);
+      fs.mkdirSync(dir, { recursive: true });
+      const execTarget = process.env.APPIMAGE || getTargetExecutablePath() || app.getPath('exe');
+      const content = `[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Multistream Chat Overlay
+Comment=Multistream Chat Overlay en segundo plano para OBS Studio
+Exec="${execTarget}" --hidden
+Terminal=false
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+`;
+      fs.writeFileSync(desktopFile, content, 'utf8');
+    } else if (fs.existsSync(desktopFile)) {
+      fs.unlinkSync(desktopFile);
+    }
+    return;
+  }
+
+  app.setLoginItemSettings({
+    openAtLogin: Boolean(enabled),
+    args: ['--hidden']
+  });
 }
 
 function showTrayNotification(title, content) {
-  if (!tray) return;
-  try {
-    tray.displayBalloon({
-      title: title || 'Multistream Chat Overlay',
-      content: content || 'Activo en segundo plano para OBS Studio',
-      iconType: 'info'
-    });
-  } catch (err) {
-    // Windows balloon may not show if notifications are disabled in Windows settings
+  const notifTitle = title || 'Multistream Chat Overlay';
+  const notifBody = content || 'Activo en segundo plano para OBS Studio';
+
+  if (isWin && tray && typeof tray.displayBalloon === 'function') {
+    try {
+      tray.displayBalloon({
+        title: notifTitle,
+        content: notifBody,
+        iconType: 'info'
+      });
+      return;
+    } catch (_) {}
   }
+
+  try {
+    if (Notification && Notification.isSupported()) {
+      const pngPath = path.join(__dirname, 'public', 'icon.png');
+      const n = new Notification({
+        title: notifTitle,
+        body: notifBody,
+        icon: fs.existsSync(pngPath) ? pngPath : undefined
+      });
+      n.show();
+    }
+  } catch (_) {}
 }
 
 function showAndFocusWindow() {
@@ -72,33 +130,56 @@ function toggleWindow() {
 async function promptUpdateCheck(isManual = false) {
   try {
     const updateInfo = await checkForUpdates();
+    if (updateInfo.error) {
+      if (isManual && mainWindow && !mainWindow.isDestroyed()) {
+        await dialog.showMessageBox(mainWindow, {
+          type: 'warning',
+          title: 'Comprobación de Actualizaciones',
+          message: 'No se pudo comprobar actualizaciones en GitHub.',
+          detail: updateInfo.error,
+          buttons: ['Aceptar']
+        });
+      }
+      return;
+    }
+
     if (updateInfo.updateAvailable) {
+      if (!isManual && (!mainWindow || !mainWindow.isVisible())) {
+        showTrayNotification(
+          'Nueva versión disponible',
+          `Multichat ${updateInfo.latestVersion} está disponible para actualizar.`
+        );
+        return;
+      }
+
       if (mainWindow && !mainWindow.isDestroyed()) {
+        const canAuto = Boolean(updateInfo.canAutoUpdate || updateInfo.hasExeAsset);
         const choice = await dialog.showMessageBox(mainWindow, {
           type: 'info',
           title: '🚀 Nueva Versión Disponible',
           message: `¡Hay una nueva versión disponible! (${updateInfo.latestVersion})`,
-          detail: `Versión actual: v${updateInfo.currentVersion}\nNueva versión: ${updateInfo.latestVersion}\n\nNovedades:\n${updateInfo.releaseNotes}\n\n¿Deseas actualizar ahora? La app descargará la actualización, reemplazará este mismo archivo y se reiniciará automáticamente (sin instaladores ni ejecutables duplicados).`,
-          buttons: ['Actualizar y Reiniciar Ahora', 'Más tarde'],
+          detail: `Versión actual: v${updateInfo.currentVersion}\nNueva versión: ${updateInfo.latestVersion}\n\nNovedades:\n${(updateInfo.releaseNotes || '').slice(0, 900)}\n\n${canAuto ? '¿Deseas actualizar ahora? La app descargará la actualización, reemplazará este mismo ejecutable y se reiniciará sola.' : '¿Deseas abrir la descarga oficial en GitHub Releases?'}`,
+          buttons: [canAuto ? 'Actualizar y Reiniciar Ahora' : 'Descargar desde GitHub', 'Más tarde'],
           defaultId: 0,
           cancelId: 1
         });
 
         if (choice.response === 0) {
-          if (updateInfo.hasExeAsset) {
+          if (canAuto) {
             showTrayNotification('Multichat', `Descargando versión ${updateInfo.latestVersion}...`);
-            const tempExe = path.join(os.tmpdir(), `multichat_update_${Date.now()}.exe`);
             try {
-              await downloadFile(updateInfo.downloadUrl, tempExe);
-              const targetExe = getTargetExePath();
-              applyInPlaceUpdate(tempExe, targetExe, process.pid);
-              app.isQuitting = true;
-              app.quit();
+              const res = await fetch(`http://localhost:${PORT}/api/updates/download-and-apply`, {
+                method: 'POST'
+              });
+              const resData = await res.json();
+              if (!res.ok && !resData.ok) {
+                dialog.showErrorBox('Error al Actualizar', resData.error || 'No se pudo aplicar la actualización.');
+              }
             } catch (err) {
               dialog.showErrorBox('Error al Actualizar', 'No se pudo descargar la actualización: ' + err.message);
             }
           } else {
-            shell.openExternal(updateInfo.htmlUrl);
+            shell.openExternal(updateInfo.downloadUrl || updateInfo.htmlUrl);
           }
         }
       }
@@ -131,10 +212,10 @@ function updateTrayMenu() {
   if (!tray) return;
 
   const isVisible = mainWindow && mainWindow.isVisible();
-  let openAtLogin = false;
-  try {
-    openAtLogin = app.getLoginItemSettings().openAtLogin;
-  } catch (e) {}
+  const openAtLogin = getAutoStartEnabled();
+  const autoStartLabel = isWin
+    ? '🚀 Iniciar con Windows (Segundo Plano)'
+    : '🚀 Iniciar con el Sistema (Segundo Plano)';
 
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -159,18 +240,15 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: '🚀 Iniciar con Windows (Segundo Plano)',
+      label: autoStartLabel,
       type: 'checkbox',
       checked: openAtLogin,
       click: (menuItem) => {
         try {
-          app.setLoginItemSettings({
-            openAtLogin: menuItem.checked,
-            args: ['--hidden']
-          });
+          setAutoStartEnabled(menuItem.checked);
           showTrayNotification(
-            'Inicio con Windows',
-            menuItem.checked ? 'La app se iniciará en segundo plano al encender el PC.' : 'Inicio automático desactivado.'
+            'Inicio Automático',
+            menuItem.checked ? 'La app se iniciará en segundo plano al iniciar sesión.' : 'Inicio automático desactivado.'
           );
         } catch (e) {
           console.warn('[AutoStart] Error setting login item:', e.message);
@@ -179,7 +257,7 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: '📁 Abrir Carpeta de Configuración (AppData)',
+      label: '📁 Abrir Carpeta de Configuración',
       click: () => {
         try {
           const { getWritableConfigPath } = require('./src/config');
@@ -193,6 +271,7 @@ function updateTrayMenu() {
     {
       label: '🔄 Buscar Actualizaciones',
       click: () => {
+        showAndFocusWindow();
         promptUpdateCheck(true);
       }
     },
@@ -209,16 +288,16 @@ function updateTrayMenu() {
   tray.setContextMenu(contextMenu);
 }
 
-function createTray(iconPath) {
+function createTray() {
   try {
     let trayImage;
     const pngPath = path.join(__dirname, 'public', 'icon.png');
     const icoPath = path.join(__dirname, 'public', 'app.ico');
 
-    if (fs.existsSync(icoPath)) {
+    if (isWin && fs.existsSync(icoPath)) {
       trayImage = nativeImage.createFromPath(icoPath);
     } else if (fs.existsSync(pngPath)) {
-      trayImage = nativeImage.createFromPath(pngPath).resize({ width: 16, height: 16 });
+      trayImage = nativeImage.createFromPath(pngPath).resize({ width: 22, height: 22 });
     } else {
       trayImage = nativeImage.createEmpty();
     }
@@ -228,12 +307,10 @@ function createTray(iconPath) {
 
     updateTrayMenu();
 
-    // Single click toggles window
     tray.on('click', () => {
       toggleWindow();
     });
 
-    // Double click restores and focuses window
     tray.on('double-click', () => {
       showAndFocusWindow();
     });
@@ -243,7 +320,9 @@ function createTray(iconPath) {
 }
 
 async function createWindow() {
-  const iconPath = path.join(__dirname, 'public', 'app.ico');
+  const iconPath = isWin
+    ? path.join(__dirname, 'public', 'app.ico')
+    : path.join(__dirname, 'public', 'icon.png');
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -252,7 +331,7 @@ async function createWindow() {
     minHeight: 650,
     title: 'Multistream Chat Overlay - Twitch, Kick, YouTube, TikTok',
     backgroundColor: '#0a0b10',
-    icon: iconPath,
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     show: !isHiddenLaunch,
     autoHideMenuBar: true,
     webPreferences: {
@@ -263,7 +342,6 @@ async function createWindow() {
     }
   });
 
-  // Load the web dashboard
   mainWindow.loadURL(`http://localhost:${PORT}`);
 
   // Handle external links (open in user's default browser)
@@ -272,12 +350,10 @@ async function createWindow() {
     return { action: 'deny' };
   });
 
-  // When second instance is launched, focus current window
   app.on('second-instance', () => {
     showAndFocusWindow();
   });
 
-  // Build desktop menu
   const menuTemplate = [
     {
       label: 'Archivo',
@@ -346,16 +422,13 @@ async function createWindow() {
   const menu = Menu.buildFromTemplate(menuTemplate);
   Menu.setApplicationMenu(menu);
 
-  // Setup System Tray
   if (!tray) {
-    createTray(iconPath);
+    createTray();
   }
 
-  // Update tray menu on show / hide
   mainWindow.on('show', () => updateTrayMenu());
   mainWindow.on('hide', () => updateTrayMenu());
 
-  // Window close behavior: keep running in background for OBS Studio
   mainWindow.on('close', (event) => {
     if (!app.isQuitting) {
       event.preventDefault();
@@ -379,20 +452,19 @@ async function createWindow() {
   }
 }
 
-// App lifecycle
 app.whenReady().then(async () => {
   try {
-    // Start backend server
     serverInstance = await startServer(PORT);
     console.log('[Electron] Servidor backend listo.');
     await createWindow();
 
-    // Check for updates on GitHub Releases (after 4 seconds)
-    setTimeout(() => {
-      promptUpdateCheck(false);
-    }, 4000);
+    // If launched hidden in background, check quietly and notify via system tray
+    if (isHiddenLaunch) {
+      setTimeout(() => {
+        promptUpdateCheck(false);
+      }, 5000);
+    }
 
-    // Wire application events from Express backend
     if (appEvents) {
       appEvents.on('hide-window', () => {
         if (mainWindow) {
@@ -406,6 +478,22 @@ app.whenReady().then(async () => {
 
       appEvents.on('show-window', () => {
         showAndFocusWindow();
+      });
+
+      appEvents.on('open-external', (url) => {
+        if (url && /^https?:\/\//i.test(url)) {
+          shell.openExternal(url);
+        }
+      });
+
+      appEvents.on('update-progress', ({ status, percent }) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          if (status === 'downloading') {
+            mainWindow.setProgressBar(Math.max(0.02, Math.min(1, (percent || 0) / 100)));
+          } else {
+            mainWindow.setProgressBar(-1);
+          }
+        }
       });
 
       appEvents.on('quit-app', () => {
@@ -426,7 +514,6 @@ app.on('before-quit', () => {
   app.isQuitting = true;
 });
 
-// Do not quit when windows are closed/hidden - keep background server active for OBS
 app.on('window-all-closed', () => {
   if (app.isQuitting) {
     app.quit();

@@ -1,6 +1,6 @@
 {
   "name": "multichat",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Custom Multistream Chat Overlay for Twitch, YouTube, Kick, and TikTok",
   "main": "main.js",
   "scripts": {
@@ -8,6 +8,8 @@
     "app": "electron .",
     "server": "node src/server.js",
     "dist": "electron-builder --win portable",
+    "dist:win": "electron-builder --win portable",
+    "dist:linux": "electron-builder --linux AppImage deb tar.gz",
     "dist:installer": "electron-builder --win nsis"
   },
   "keywords": [
@@ -19,7 +21,7 @@
     "tiktok",
     "obs"
   ],
-  "author": "",
+  "author": "EstebanMasters <esteban@example.com>",
   "license": "MIT",
   "dependencies": {
     "@retconned/kick-js": "^0.8.0",
@@ -32,17 +34,31 @@
     "youtube-chat": "^2.2.0"
   },
   "devDependencies": {
-    "electron": "^44.5.1"
+    "electron": "^44.5.1",
+    "electron-builder": "^26.15.3"
   },
   "build": {
     "appId": "com.estebanmasters.multichat",
     "productName": "Multichat Overlay",
+    "executableName": "multichat-overlay",
     "directories": {
       "output": "dist"
     },
     "win": {
       "target": "portable",
       "icon": "public/app.ico"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ],
+      "icon": "public/icon.png",
+      "category": "AudioVideo",
+      "synopsis": "Multistream Chat Overlay for Twitch, YouTube, Kick, and TikTok",
+      "description": "Custom Multistream Chat Overlay with TTS voices for Twitch, YouTube, Kick, and TikTok",
+      "maintainer": "EstebanMasters <esteban@example.com>"
     },
     "files": [
       "main.js",

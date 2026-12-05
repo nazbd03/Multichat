@@ -1151,16 +1151,33 @@ input[type="range"]::-webkit-slider-thumb {
 /* Update Banner */
 .update-banner {
   background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(147, 51, 234, 0.2));
-  border: 1px solid rgba(59, 130, 246, 0.4);
+  border: 1px solid rgba(59, 130, 246, 0.45);
   border-radius: 12px;
   margin: 12px 20px 0 20px;
   padding: 12px 18px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
   animation: pulseUpdateBorder 3s infinite alternate;
 }
+.update-banner.is-uptodate {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.16));
+  border-color: rgba(16, 185, 129, 0.55);
+  animation: none;
+}
+.update-banner.is-error {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(239, 68, 68, 0.16));
+  border-color: rgba(245, 158, 11, 0.55);
+  animation: none;
+}
 @keyframes pulseUpdateBorder {
   0% { border-color: rgba(59, 130, 246, 0.4); }
   100% { border-color: rgba(147, 51, 234, 0.8); }
+}
+@keyframes spinUpdateIcon {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#btn-check-update.is-checking svg {
+  animation: spinUpdateIcon 0.9s linear infinite;
 }
 .update-banner-content {
   display: flex;
@@ -1175,21 +1192,38 @@ input[type="range"]::-webkit-slider-thumb {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 200px;
 }
 .update-text strong {
   font-size: 0.95rem;
-  color: #fff;
+  color: var(--text-main, #fff);
 }
 .update-text span {
   font-size: 0.82rem;
   color: var(--text-muted);
 }
+.update-progress-wrap {
+  width: 100%;
+  max-width: 380px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+.update-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #3b82f6, #8b5cf6, #10b981);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
 .update-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .btn-sm {
   padding: 6px 12px;

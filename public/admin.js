@@ -940,14 +940,49 @@
     }
   }
 
+  let toastTimeout = null;
+  function showToast(msg) {
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+      toast.classList.remove('show');
+    }, 3200);
+  }
+
+  async function openExternalUrl(url) {
+    if (!url) return;
+    try {
+      const res = await fetch('/api/app/open-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      if (!res.ok) {
+        window.open(url, '_blank', 'noopener');
+      }
+    } catch (_) {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
   // Update Checker (GitHub Releases)
   const btnCheckUpdate = document.getElementById('btn-check-update');
+  const labelCheckUpdate = document.getElementById('label-check-update');
   const updateBanner = document.getElementById('update-banner');
+  const updateIcon = document.getElementById('update-icon');
   const updateTitle = document.getElementById('update-title');
   const updateDesc = document.getElementById('update-desc');
+  const updateProgressWrap = document.getElementById('update-progress-wrap');
+  const updateProgressFill = document.getElementById('update-progress-fill');
   const btnDownloadUpdate = document.getElementById('btn-download-update');
   const btnDirectDownload = document.getElementById('btn-direct-download');
   const btnDismissUpdate = document.getElementById('btn-dismiss-update');
+
+  let latestUpdateData = null;
+  let isCheckingUpdate = false;
+  let isApplyingUpdate = false;
 
   if (btnDismissUpdate) {
     btnDismissUpdate.addEventListener('click', () => {
@@ -955,38 +990,85 @@
     });
   }
 
+  if (btnDirectDownload) {
+    btnDirectDownload.addEventListener('click', () => {
+      const targetUrl = latestUpdateData?.downloadUrl || latestUpdateData?.htmlUrl || 'https://github.com/nazbd03/Multichat/releases';
+      openExternalUrl(targetUrl);
+    });
+  }
+
+  function resetDownloadBtnState() {
+    isApplyingUpdate = false;
+    if (!btnDownloadUpdate) return;
+    const canAuto = Boolean(latestUpdateData?.canAutoUpdate || latestUpdateData?.hasExeAsset);
+    btnDownloadUpdate.disabled = false;
+    btnDownloadUpdate.style.pointerEvents = 'auto';
+    btnDownloadUpdate.textContent = canAuto ? 'Actualizar y Reiniciar' : 'Descargar desde GitHub';
+  }
+
   // Socket listener for live progress
   socket.on('update-progress', (data) => {
     if (!btnDownloadUpdate) return;
+    if (updateBanner && updateBanner.style.display === 'none') {
+      updateBanner.style.display = 'block';
+    }
     if (data.status === 'downloading') {
-      const p = data.percent || 0;
+      isApplyingUpdate = true;
+      const p = Math.max(0, Math.min(100, data.percent || 0));
       btnDownloadUpdate.textContent = `⏳ Descargando: ${p}%...`;
+      btnDownloadUpdate.disabled = true;
       btnDownloadUpdate.style.pointerEvents = 'none';
+      if (updateProgressWrap) updateProgressWrap.style.display = 'block';
+      if (updateProgressFill) updateProgressFill.style.width = `${p}%`;
     } else if (data.status === 'applying') {
+      isApplyingUpdate = true;
       btnDownloadUpdate.textContent = '🚀 Reiniciando aplicación...';
-      showToast('Descarga completada al 100%. Aplicando actualización y reiniciando...');
+      btnDownloadUpdate.disabled = true;
+      btnDownloadUpdate.style.pointerEvents = 'none';
+      if (updateProgressWrap) updateProgressWrap.style.display = 'block';
+      if (updateProgressFill) updateProgressFill.style.width = '100%';
+      showToast('✅ Descarga completada al 100%. Aplicando actualización y reiniciando...');
     } else if (data.status === 'error') {
-      btnDownloadUpdate.textContent = 'Actualizar y Reiniciar';
-      btnDownloadUpdate.style.pointerEvents = 'auto';
-      showToast('Error en actualización: ' + (data.error || 'Fallo desconocido'));
+      if (updateProgressWrap) updateProgressWrap.style.display = 'none';
+      resetDownloadBtnState();
+      showToast('⚠️ Error en actualización: ' + (data.error || 'Fallo desconocido'));
     }
   });
-
-  let latestUpdateData = null;
 
   if (btnDownloadUpdate) {
     btnDownloadUpdate.addEventListener('click', async (e) => {
       e.preventDefault();
+      if (isApplyingUpdate) return;
+
+      if (!latestUpdateData) {
+        await checkGithubUpdates(false);
+      }
       if (!latestUpdateData) return;
 
-      if (!latestUpdateData.hasExeAsset) {
-        window.open(latestUpdateData.htmlUrl, '_blank');
+      // If banner is in "up-to-date" or "error" mode, action button either retries or opens GitHub
+      if (!latestUpdateData.updateAvailable) {
+        if (latestUpdateData.error) {
+          checkGithubUpdates(true);
+        } else {
+          openExternalUrl(latestUpdateData.htmlUrl || 'https://github.com/nazbd03/Multichat/releases');
+        }
         return;
       }
 
+      const canAuto = Boolean(latestUpdateData.canAutoUpdate || latestUpdateData.hasExeAsset);
+      if (!canAuto) {
+        openExternalUrl(latestUpdateData.downloadUrl || latestUpdateData.htmlUrl);
+        showToast('Abriendo descarga oficial en el navegador...');
+        return;
+      }
+
+      isApplyingUpdate = true;
       btnDownloadUpdate.textContent = '⏳ Conectando...';
+      btnDownloadUpdate.disabled = true;
       btnDownloadUpdate.style.pointerEvents = 'none';
-      showToast('Iniciando descarga... La app se reiniciará automáticamente al terminar.');
+      if (updateProgressWrap) updateProgressWrap.style.display = 'block';
+      if (updateProgressFill) updateProgressFill.style.width = '2%';
+      showToast('⬇️ Iniciando descarga... La app se reiniciará sola al finalizar.');
 
       try {
         const res = await fetch('/api/updates/download-and-apply', { method: 'POST' });
@@ -995,51 +1077,129 @@
           showToast(resData.message || 'Actualización lista. Reiniciando...');
           btnDownloadUpdate.textContent = '🚀 Reiniciando app...';
         } else if (resData.requiresManualDownload) {
-          window.open(resData.url, '_blank');
-          btnDownloadUpdate.textContent = 'Actualizar y Reiniciar';
-          btnDownloadUpdate.style.pointerEvents = 'auto';
+          if (updateProgressWrap) updateProgressWrap.style.display = 'none';
+          resetDownloadBtnState();
+          openExternalUrl(resData.url || latestUpdateData.htmlUrl);
+          showToast('Abriendo descarga en tu navegador...');
         } else {
-          showToast('Error: ' + (resData.error || 'No se pudo aplicar'));
-          btnDownloadUpdate.textContent = 'Actualizar y Reiniciar';
-          btnDownloadUpdate.style.pointerEvents = 'auto';
+          if (updateProgressWrap) updateProgressWrap.style.display = 'none';
+          resetDownloadBtnState();
+          showToast('⚠️ Error: ' + (resData.error || 'No se pudo aplicar la actualización'));
         }
       } catch (err) {
-        showToast('Error de conexión con el actualizador');
-        btnDownloadUpdate.textContent = 'Actualizar y Reiniciar';
-        btnDownloadUpdate.style.pointerEvents = 'auto';
+        if (updateProgressWrap) updateProgressWrap.style.display = 'none';
+        resetDownloadBtnState();
+        showToast('⚠️ Error de conexión con el actualizador local');
       }
     });
   }
 
   async function checkGithubUpdates(manual = false) {
+    if (isCheckingUpdate) return;
+    isCheckingUpdate = true;
+
+    if (btnCheckUpdate && manual) {
+      btnCheckUpdate.classList.add('is-checking');
+      btnCheckUpdate.disabled = true;
+      if (labelCheckUpdate) labelCheckUpdate.textContent = 'Buscando...';
+      showToast('🔍 Buscando actualizaciones en GitHub...');
+    }
+
     try {
-      if (manual) showToast('Buscando actualizaciones...');
-      const res = await fetch('/api/updates/check');
+      const res = await fetch(`/api/updates/check?t=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json();
       latestUpdateData = data;
 
+      if (data.error) {
+        if (manual) {
+          if (updateBanner) {
+            updateBanner.className = 'update-banner is-error';
+            if (updateIcon) updateIcon.textContent = '⚠️';
+            if (updateTitle) updateTitle.textContent = 'No se pudo comprobar actualizaciones';
+            if (updateDesc) updateDesc.textContent = data.error;
+            if (updateProgressWrap) updateProgressWrap.style.display = 'none';
+            if (btnDownloadUpdate) {
+              btnDownloadUpdate.textContent = 'Reintentar';
+              btnDownloadUpdate.disabled = false;
+              btnDownloadUpdate.style.pointerEvents = 'auto';
+              btnDownloadUpdate.style.display = 'inline-flex';
+            }
+            if (btnDirectDownload) {
+              btnDirectDownload.textContent = 'Ver Releases en GitHub';
+              btnDirectDownload.style.display = 'inline-flex';
+            }
+            updateBanner.style.display = 'block';
+          }
+          showToast('⚠️ ' + data.error);
+        }
+        return;
+      }
+
       if (data.updateAvailable) {
+        const canAuto = Boolean(data.canAutoUpdate || data.hasExeAsset);
         if (updateBanner) {
-          if (updateTitle) updateTitle.textContent = `🚀 ¡Nueva versión disponible: ${data.latestVersion}!`;
-          if (updateDesc) updateDesc.textContent = `Tienes instalada la v${data.currentVersion}. Se actualizará este mismo ejecutable sin instaladores ni duplicados.`;
-          if (btnDownloadUpdate) {
-            btnDownloadUpdate.textContent = data.hasExeAsset ? 'Actualizar y Reiniciar' : 'Ver en GitHub';
+          updateBanner.className = 'update-banner';
+          if (updateIcon) updateIcon.textContent = '🚀';
+          if (updateTitle) updateTitle.textContent = `¡Nueva versión disponible: ${data.latestVersion}!`;
+          if (updateDesc) {
+            updateDesc.textContent = canAuto
+              ? `Versión actual: v${data.currentVersion} → Nueva: ${data.latestVersion}. Se actualizará este mismo ejecutable y se reiniciará automáticamente.`
+              : `Versión actual: v${data.currentVersion} → Nueva: ${data.latestVersion}. Paquete listo para descargar desde GitHub Releases.`;
+          }
+          if (updateProgressWrap && !isApplyingUpdate) {
+            updateProgressWrap.style.display = 'none';
+          }
+          if (btnDownloadUpdate && !isApplyingUpdate) {
+            btnDownloadUpdate.textContent = canAuto ? 'Actualizar y Reiniciar' : 'Descargar Actualización';
+            btnDownloadUpdate.disabled = false;
             btnDownloadUpdate.style.pointerEvents = 'auto';
+            btnDownloadUpdate.style.display = 'inline-flex';
           }
           if (btnDirectDownload && data.downloadUrl) {
-            btnDirectDownload.href = data.downloadUrl;
-            btnDirectDownload.style.display = 'inline-block';
+            const extLabel = data.assetLabel ? ` (${data.assetLabel})` : '';
+            btnDirectDownload.textContent = `Descarga Directa${extLabel}`;
+            btnDirectDownload.style.display = 'inline-flex';
           }
           updateBanner.style.display = 'block';
+          if (manual) {
+            updateBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
         }
-        if (manual) showToast(`¡Nueva versión ${data.latestVersion} disponible!`);
-      } else {
         if (manual) {
-          showToast(`Tienes la última versión (v${data.currentVersion})`);
+          showToast(`🎉 ¡Nueva versión ${data.latestVersion} disponible!`);
         }
+      } else if (manual) {
+        if (updateBanner) {
+          updateBanner.className = 'update-banner is-uptodate';
+          if (updateIcon) updateIcon.textContent = '✅';
+          if (updateTitle) updateTitle.textContent = `Estás en la última versión (v${data.currentVersion})`;
+          if (updateDesc) updateDesc.textContent = 'Tu aplicación Multichat Overlay ya cuenta con todas las mejoras más recientes.';
+          if (updateProgressWrap) updateProgressWrap.style.display = 'none';
+          if (btnDownloadUpdate) {
+            btnDownloadUpdate.textContent = 'Ver Releases en GitHub';
+            btnDownloadUpdate.disabled = false;
+            btnDownloadUpdate.style.pointerEvents = 'auto';
+            btnDownloadUpdate.style.display = 'inline-flex';
+          }
+          if (btnDirectDownload) {
+            btnDirectDownload.style.display = 'none';
+          }
+          updateBanner.style.display = 'block';
+          updateBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        showToast(`✅ Ya tienes la última versión (v${data.currentVersion})`);
       }
     } catch (e) {
-      if (manual) showToast('No se pudo verificar en GitHub');
+      if (manual) {
+        showToast('⚠️ No se pudo conectar para verificar actualizaciones');
+      }
+    } finally {
+      isCheckingUpdate = false;
+      if (btnCheckUpdate) {
+        btnCheckUpdate.classList.remove('is-checking');
+        btnCheckUpdate.disabled = false;
+        if (labelCheckUpdate) labelCheckUpdate.textContent = 'Buscar Actualizaciones';
+      }
     }
   }
 

@@ -36,12 +36,23 @@ Overlay de chat unificado en tiempo real para streamers que transmiten simultán
 
 ---
 
-## 🚀 Cómo Iniciar la Aplicación
+## 🚀 Cómo Iniciar la Aplicación (Windows y Linux)
 
-### Opción 1: Acceso Directo de Escritorio (Recomendado)
-Haz doble clic en el acceso directo creado en tu escritorio:
+### 🪟 En Windows (Portable)
+Descarga **`Multistream.Chat.exe`** desde [GitHub Releases](https://github.com/nazbd03/Multichat/releases) o haz doble clic en tu acceso directo:
 - **`Multistream Chat Overlay`** (con su icono oficial).
-Se abrirá como una **App de Escritorio nativa** con su propia ventana oscura, barra de tareas e icono en la bandeja del sistema (System Tray).
+Se abrirá como una **App de Escritorio nativa** con su propia ventana oscura, barra de tareas, auto-actualizador integrado e icono en la bandeja del sistema (System Tray).
+
+### 🐧 En Linux (AppImage / Ubuntu / Debian / Arch / SteamOS)
+1. **Universal AppImage (Recomendado con Auto-Actualizador):**
+   ```bash
+   chmod +x Multistream.Chat.AppImage
+   ./Multistream.Chat.AppImage
+   ```
+2. **Paquete `.deb` (Ubuntu, Debian, Linux Mint, Pop!_OS):**
+   ```bash
+   sudo apt install ./Multistream.Chat.deb
+   ```
 
 ### 🛡️ Modo en Segundo Plano (Sin Interrupciones en OBS)
 La aplicación está diseñada para funcionar silenciosamente en segundo plano sin estorbar en tu pantalla:

@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const EventEmitter = require('events');
@@ -35,7 +36,15 @@ app.get('/overlay', (req, res) => {
 });
 
 const os = require('os');
-const { checkForUpdates, downloadFile, applyInPlaceUpdate, CURRENT_VERSION } = require('./updater');
+const {
+  checkForUpdates,
+  downloadFile,
+  applyInPlaceUpdate,
+  getTargetExecutablePath,
+  isUpdateInProgress,
+  setUpdateInProgress,
+  CURRENT_VERSION
+} = require('./updater');
 
 app.get('/api/config', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -44,74 +53,72 @@ app.get('/api/config', (req, res) => {
 
 app.get('/api/updates/check', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  const result = await checkForUpdates();
-  res.json(result);
+  try {
+    const result = await checkForUpdates();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({
+      updateAvailable: false,
+      currentVersion: CURRENT_VERSION,
+      error: err.message || 'Error al comprobar actualizaciones'
+    });
+  }
 });
 
-let isUpdating = false;
-
 app.post('/api/updates/download-and-apply', async (req, res) => {
-  if (isUpdating) {
+  if (isUpdateInProgress()) {
     return res.status(409).json({ ok: false, error: 'Ya hay una descarga de actualización en curso.' });
   }
 
   try {
     const update = await checkForUpdates();
     if (!update.updateAvailable || !update.downloadUrl) {
-      return res.status(400).json({ ok: false, error: 'No hay actualización disponible para descargar.' });
+      return res.status(400).json({ ok: false, error: 'Ya tienes la última versión o no hay archivo disponible.' });
     }
 
-    if (!update.hasExeAsset) {
-      return res.json({ ok: false, requiresManualDownload: true, url: update.htmlUrl });
+    if (!update.canAutoUpdate) {
+      const manualUrl = update.downloadUrl || update.htmlUrl;
+      appEvents.emit('open-external', manualUrl);
+      return res.json({ ok: false, requiresManualDownload: true, url: manualUrl });
     }
 
-    let targetExe = process.env.PORTABLE_EXECUTABLE_FILE;
-    if (!targetExe || !fs.existsSync(targetExe)) {
-      const candidates = [
-        path.join(__dirname, '..', 'Multistream.Chat.exe'),
-        path.join(__dirname, '..', 'Multistream Chat.exe'),
-        path.join(__dirname, '..', 'Multichat Overlay.exe'),
-        path.join(process.cwd(), 'Multistream.Chat.exe'),
-        path.join(process.cwd(), 'Multistream Chat.exe')
-      ];
-      for (const cand of candidates) {
-        if (fs.existsSync(cand)) {
-          targetExe = cand;
-          break;
-        }
-      }
-    }
+    const targetBinary = getTargetExecutablePath();
+    const ext = process.platform === 'linux' ? '.AppImage' : '.exe';
+    const tempFile = path.join(os.tmpdir(), `multichat_update_${Date.now()}${ext}`);
 
-    // If targetExe is not set, default to placing the standalone exe directly on Desktop
-    if (!targetExe || !fs.existsSync(targetExe)) {
-      targetExe = path.join(os.homedir(), 'Desktop', 'Multistream.Chat.exe');
-    }
-
-    isUpdating = true;
+    setUpdateInProgress(true);
     io.emit('update-progress', { status: 'downloading', percent: 0 });
-
-    const tempExe = path.join(os.tmpdir(), `multichat_update_${Date.now()}.exe`);
+    appEvents.emit('update-progress', { status: 'downloading', percent: 0 });
 
     let lastSentPercent = -1;
-    await downloadFile(update.downloadUrl, tempExe, (percent) => {
+    await downloadFile(update.downloadUrl, tempFile, (percent) => {
       if (percent !== lastSentPercent) {
         lastSentPercent = percent;
         io.emit('update-progress', { status: 'downloading', percent });
+        appEvents.emit('update-progress', { status: 'downloading', percent });
       }
     });
 
     io.emit('update-progress', { status: 'applying', percent: 100 });
+    appEvents.emit('update-progress', { status: 'applying', percent: 100 });
 
-    applyInPlaceUpdate(tempExe, targetExe, process.pid);
+    res.json({ ok: true, message: 'Actualización descargada al 100%. Reiniciando aplicación...' });
 
-    res.json({ ok: true, message: 'Actualización descargada al 100%. Reiniciando en breves segundos...' });
-
+    // Launch external updater after response flushes, then gracefully exit app
     setTimeout(() => {
-      appEvents.emit('quit-app');
-    }, 2000);
+      try {
+        applyInPlaceUpdate(tempFile, targetBinary, process.pid);
+      } catch (applyErr) {
+        console.error('[Updater] Error launching update script:', applyErr.message);
+      }
+      setTimeout(() => {
+        appEvents.emit('quit-app');
+      }, 400);
+    }, 500);
   } catch (err) {
-    isUpdating = false;
+    setUpdateInProgress(false);
     io.emit('update-progress', { status: 'error', error: err.message });
+    appEvents.emit('update-progress', { status: 'error', error: err.message });
     res.status(500).json({ ok: false, error: err.message });
   }
 });
@@ -130,6 +137,15 @@ app.post('/api/app/show', (req, res) => {
 app.post('/api/app/quit', (req, res) => {
   appEvents.emit('quit-app');
   res.json({ ok: true, status: 'quitting' });
+});
+
+app.post('/api/app/open-url', (req, res) => {
+  const targetUrl = (req.body && req.body.url) ? String(req.body.url).trim() : '';
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    return res.status(400).json({ ok: false, error: 'URL inválida' });
+  }
+  appEvents.emit('open-external', targetUrl);
+  res.json({ ok: true });
 });
 
 app.post('/api/tts/stop', (req, res) => {

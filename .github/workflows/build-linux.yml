@@ -1,0 +1,79 @@
+name: Build and Attach Linux Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach Linux packages to (e.g. v1.2.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Linux packages (AppImage, deb, tar.gz)
+        run: npx electron-builder --linux AppImage deb tar.gz --publish never
+
+      - name: Normalize Linux artifact names
+        run: |
+          ls -lh dist/
+          APPIMAGE_FILE=$(find dist -maxdepth 1 -type f -name "*.AppImage" | head -n 1)
+          DEB_FILE=$(find dist -maxdepth 1 -type f -name "*.deb" | head -n 1)
+          TAR_FILE=$(find dist -maxdepth 1 -type f -name "*.tar.gz" | head -n 1)
+
+          if [ -n "$APPIMAGE_FILE" ]; then
+            cp -f "$APPIMAGE_FILE" dist/Multistream.Chat.AppImage
+            chmod +x dist/Multistream.Chat.AppImage
+          fi
+          if [ -n "$DEB_FILE" ]; then
+            cp -f "$DEB_FILE" dist/Multistream.Chat.deb
+          fi
+          if [ -n "$TAR_FILE" ]; then
+            cp -f "$TAR_FILE" dist/Multistream.Chat-Linux-x64.tar.gz
+          fi
+          ls -lh dist/Multistream.Chat*
+
+      - name: Upload Linux packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "Target Release Tag: $TAG"
+
+          # Wait up to 60s if release is currently being created concurrently
+          for i in $(seq 1 12); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Release $TAG found!"
+              break
+            fi
+            echo "Waiting for release $TAG to exist ($i/12)..."
+            sleep 5
+          done
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Multichat $TAG" --generate-notes
+          fi
+
+          gh release upload "$TAG" \
+            dist/Multistream.Chat.AppImage \
+            dist/Multistream.Chat.deb \
+            dist/Multistream.Chat-Linux-x64.tar.gz \
+            --clobber
