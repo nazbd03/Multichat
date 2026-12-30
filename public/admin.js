@@ -430,7 +430,20 @@
       }
     }
 
-    if (style === 'neon') {
+    if (settingFont && settingFont.value) {
+      customPreviewCard.style.fontFamily = settingFont.value;
+    }
+
+    if (style === 'ctr_nitro') {
+      customPreviewCard.style.borderRadius = '14px 4px 14px 4px';
+      customPreviewCard.style.background = 'linear-gradient(155deg, rgba(16, 26, 70, 0.95) 0%, rgba(10, 14, 42, 0.97) 65%, rgba(28, 12, 52, 0.97) 100%)';
+      customPreviewCard.style.border = `${bWidth}px solid #ff8c00`;
+      customPreviewCard.style.borderTopColor = '#ffe135';
+      customPreviewCard.style.borderBottomColor = '#00e5ff';
+      customPreviewCard.style.outline = '2.5px solid #12081f';
+      customPreviewCard.style.outlineOffset = '0px';
+      customPreviewCard.style.boxShadow = '0 5px 0 #12081f, 0 0 18px rgba(0, 229, 255, 0.5), 0 0 24px rgba(255, 115, 0, 0.35)';
+    } else if (style === 'neon') {
       customPreviewCard.style.outline = 'none';
       customPreviewCard.style.boxShadow = `0 4px 20px rgba(0,0,0,0.85), 0 0 14px ${c1}99, 0 0 20px ${c2}66`;
     } else if (style === 'double_neon') {
@@ -489,6 +502,7 @@
       previewMessage.style.background = 'none';
       previewMessage.style.webkitBackgroundClip = 'unset';
       previewMessage.style.webkitTextFillColor = 'unset';
+      previewMessage.style.filter = 'none';
       previewMessage.style.color = textColor;
       const effect = settingTextEffect ? settingTextEffect.value : 'shadow';
       if (effect === 'shadow') {
@@ -499,14 +513,23 @@
         previewMessage.style.textShadow = `0 0 6px #fff, 0 0 14px ${c1}`;
       } else if (effect === 'retro_stroke') {
         previewMessage.style.textShadow = '-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000';
+      } else if (effect === 'ctr_gradient') {
+        previewMessage.style.background = 'linear-gradient(95deg, #ffe600 0%, #ffe600 18%, #ff7b00 52%, #ff1e56 100%)';
+        previewMessage.style.webkitBackgroundClip = 'text';
+        previewMessage.style.webkitTextFillColor = 'transparent';
+        previewMessage.style.textShadow = 'none';
+        previewMessage.style.filter = 'drop-shadow(1.5px 1.5px 0px #12081f)';
       } else if (effect === 'rainbow_rgb') {
+        previewMessage.style.filter = 'none';
         previewMessage.style.background = 'linear-gradient(90deg, #ff0055, #ff7700, #ffee00, #00ff66, #00f0ff, #aa00ff, #ff0055)';
         previewMessage.style.webkitBackgroundClip = 'text';
         previewMessage.style.webkitTextFillColor = 'transparent';
         previewMessage.style.textShadow = '0 2px 4px rgba(0,0,0,0.8)';
       } else if (effect === 'glitch_text') {
+        previewMessage.style.filter = 'none';
         previewMessage.style.textShadow = '-2px 0 0 #ff0055, 2px 0 0 #00f0ff, 0 2px 4px rgba(0,0,0,0.9)';
       } else {
+        previewMessage.style.filter = 'none';
         previewMessage.style.textShadow = 'none';
       }
     }

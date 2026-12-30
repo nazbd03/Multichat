@@ -34,6 +34,16 @@
   font-display: swap;
 }
 
+/* Crash Team Racing Nitro-Fueled Authentic Font */
+@font-face {
+  font-family: 'CCZoinks';
+  src: url('/fonts/CCZoinks.ttf') format('truetype'),
+       url('fonts/CCZoinks.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --chat-font-family: 'Inter', sans-serif;
   --chat-font-size: 16px;
@@ -1947,6 +1957,84 @@ body.theme-custom.border-style-minecraft-gui .chat-username {
   text-shadow: 1px 1px 0px #ffffff !important;
 }
 
+/* Border Style & Standalone Theme: CTR Nitro-Fueled (Checkered Racing + Nitro Gold/Orange + Sacred Blue Fire) */
+body.theme-ctr-nitro .chat-message,
+body.theme-custom.border-style-ctr-nitro .chat-message {
+  position: relative !important;
+  border-radius: 14px 4px 14px 4px !important;
+  background: linear-gradient(155deg, rgba(16, 26, 70, var(--chat-card-opacity, 0.94)) 0%, rgba(10, 14, 42, var(--chat-card-opacity, 0.96)) 65%, rgba(28, 12, 52, var(--chat-card-opacity, 0.96)) 100%) !important;
+  border: var(--custom-border-width, 3.5px) solid #ff8c00 !important;
+  border-top-color: #ffe135 !important;
+  border-left-color: #ff9d00 !important;
+  border-right-color: #ff4500 !important;
+  border-bottom-color: #00e5ff !important;
+  outline: 2.5px solid #12081f !important;
+  outline-offset: 0px !important;
+  box-shadow:
+    0 5px 0 #12081f,
+    0 0 18px rgba(0, 229, 255, 0.5),
+    0 0 26px rgba(255, 115, 0, 0.35),
+    inset 0 2px 0 rgba(255, 245, 157, 0.55),
+    inset 0 -3px 10px rgba(0, 229, 255, 0.25) !important;
+  padding-top: 20px !important;
+  overflow: hidden !important;
+}
+body.theme-ctr-nitro .chat-message::before,
+body.theme-custom.border-style-ctr-nitro .chat-message::before {
+  content: '' !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 11px !important;
+  background-image:
+    linear-gradient(45deg, #111 25%, transparent 25%),
+    linear-gradient(-45deg, #111 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #111 75%),
+    linear-gradient(-45deg, transparent 75%, #111 75%) !important;
+  background-color: #ffe135 !important;
+  background-size: 12px 12px !important;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0 !important;
+  border-bottom: 2px solid #12081f !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+}
+body.theme-ctr-nitro .chat-message::after,
+body.theme-custom.border-style-ctr-nitro .chat-message::after {
+  content: '' !important;
+  position: absolute !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 3px !important;
+  background: linear-gradient(90deg, #ff5100, #ffe135, #76ff03, #00e5ff, #ff5100) !important;
+  background-size: 200% 100% !important;
+  animation: ctrNitroTurboBar 6s linear infinite !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+}
+@keyframes ctrNitroTurboBar {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+body.theme-ctr-nitro .chat-avatar-container,
+body.theme-custom.border-style-ctr-nitro .chat-avatar-container {
+  border: 2.5px solid #ffe135 !important;
+  box-shadow: 0 0 0 2px #12081f, 0 0 12px rgba(255, 140, 0, 0.7) !important;
+}
+body.theme-ctr-nitro .chat-avatar-container,
+body.theme-ctr-nitro .chat-content,
+body.theme-custom.border-style-ctr-nitro .chat-avatar-container,
+body.theme-custom.border-style-ctr-nitro .chat-content {
+  position: relative !important;
+  z-index: 3 !important;
+}
+body.theme-ctr-nitro .chat-username,
+body.theme-custom.border-style-ctr-nitro .chat-username {
+  text-shadow: 2px 2px 0px #12081f, -1px -1px 0px #12081f !important;
+  letter-spacing: 0.4px !important;
+}
+
 /* Custom Avatar Border */
 body.theme-custom .chat-avatar-container {
   border: 2px solid var(--custom-border-color, #ff1244);
@@ -1995,6 +2083,49 @@ body.text-effect-rainbow-rgb .chat-username {
   animation: rainbowTextFlow 3.5s linear infinite !important;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9)) !important;
   font-weight: 800 !important;
+}
+
+/* CTR Dynamic Full-Spectrum Gradient — ONLY on comment (.chat-body), NEVER on username (.chat-username) */
+body.theme-ctr-nitro .chat-body,
+body.text-effect-ctr-gradient .chat-body {
+  text-shadow: none !important;
+}
+body.theme-ctr-nitro .chat-body .chat-body-text,
+body.text-effect-ctr-gradient .chat-body .chat-body-text {
+  display: inline-block;
+  max-width: 100%;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  font-weight: 700;
+  filter: drop-shadow(1.5px 1.5px 0px #12081f) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.85));
+}
+/* Short comments (1–20 chars): wide, slow 2-color Nitro Gold -> Orange blend */
+body.theme-ctr-nitro .chat-body[data-len-tier="short"] .chat-body-text,
+body.text-effect-ctr-gradient .chat-body[data-len-tier="short"] .chat-body-text {
+  background-image: linear-gradient(90deg, #ffe600 0%, #ffe600 30%, #ff7b00 100%) !important;
+}
+/* Medium comments (21–50 chars): wide 3-color blend so each color lasts longer */
+body.theme-ctr-nitro .chat-body[data-len-tier="medium"] .chat-body-text,
+body.text-effect-ctr-gradient .chat-body[data-len-tier="medium"] .chat-body-text {
+  background-image: linear-gradient(92deg, #ffe600 0%, #ffe600 18%, #ff7b00 52%, #ff1e56 100%) !important;
+}
+/* Long comments (51–100 chars): smooth 5-color progression across the full message */
+body.theme-ctr-nitro .chat-body[data-len-tier="long"] .chat-body-text,
+body.text-effect-ctr-gradient .chat-body[data-len-tier="long"] .chat-body-text {
+  background-image: linear-gradient(108deg, #ffe600 0%, #ff7b00 26%, #ff1e56 52%, #b026ff 78%, #00e5ff 100%) !important;
+}
+/* Extra-long comments (101+ chars): slow, wide full-spectrum sweep across multiple lines */
+body.theme-ctr-nitro .chat-body[data-len-tier="xl"] .chat-body-text,
+body.text-effect-ctr-gradient .chat-body[data-len-tier="xl"] .chat-body-text {
+  background-image: linear-gradient(128deg, #ffe600 0%, #ff7b00 18%, #ff1e56 36%, #b026ff 54%, #3b82f6 72%, #00e5ff 86%, #76ff03 100%) !important;
+}
+/* Ensure emotes inside gradient text remain crisp and full color */
+body.theme-ctr-nitro .chat-body .chat-emote,
+body.text-effect-ctr-gradient .chat-body .chat-emote {
+  -webkit-text-fill-color: initial;
 }
 @keyframes rainbowTextFlow {
   0% { background-position: 0% 50%; }

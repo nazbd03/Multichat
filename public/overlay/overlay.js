@@ -674,10 +674,16 @@
       content.appendChild(scBadge);
     }
 
-    // 2.3 Body (Message text)
+    // 2.3 Body (Message text with dynamic length tier for wide, smooth comment gradients)
     const body = document.createElement('div');
     body.className = 'chat-body';
-    body.innerHTML = msg.formattedMessage || escapeHtml(msg.message);
+    const plainLen = (msg.message || '').trim().length;
+    const lenTier = plainLen <= 20 ? 'short' : (plainLen <= 50 ? 'medium' : (plainLen <= 100 ? 'long' : 'xl'));
+    body.setAttribute('data-len-tier', lenTier);
+    const bodyTextSpan = document.createElement('span');
+    bodyTextSpan.className = 'chat-body-text';
+    bodyTextSpan.innerHTML = msg.formattedMessage || escapeHtml(msg.message);
+    body.appendChild(bodyTextSpan);
     content.appendChild(body);
 
     card.appendChild(content);
